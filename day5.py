@@ -64,6 +64,14 @@ def find_all():
 
     return reachable_numbers
 
+def find_all_recursive():
+    import sys
+    sys.setrecursionlimit(10000)
+
+    reachable_numbers_acc = {0}
+    magic_recursion_function_part2(0, reachable_numbers_acc)
+    return reachable_numbers_acc
+
 def explode(prev_results, safe=True):
     next_results = set()
     for prev_result in prev_results:
@@ -78,7 +86,6 @@ def explode(prev_results, safe=True):
 
 
 def magic_recursion_function(current_value, max_presses):
-    print (max_presses)
     reachable_numbers = set()
     if max_presses == 0:
         return reachable_numbers
@@ -89,13 +96,28 @@ def magic_recursion_function(current_value, max_presses):
         reachable_numbers.update(more_reachable_numbers)
     return reachable_numbers
 
+
+def magic_recursion_function_part2(current_value, reachable_numbers_acc: set):
+    for button in BUTTONS:
+        after_press_value = button(current_value)
+        if len(str(after_press_value)) <= 4 and after_press_value not in reachable_numbers_acc:
+            # it's a new number!
+            reachable_numbers_acc.add(after_press_value)
+            magic_recursion_function_part2(after_press_value, reachable_numbers_acc)
+
+
 def main():
     """
     reachable_numbers = find_all()
     print(reachable_numbers)
     print(sum(reachable_numbers))
     """
+    """
     reachable_numbers = find_all_in_n_presses_recursive(3)
+    print(reachable_numbers)
+    print(sum(reachable_numbers))
+    """
+    reachable_numbers = find_all_recursive()
     print(reachable_numbers)
     print(sum(reachable_numbers))
 
