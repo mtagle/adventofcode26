@@ -12,7 +12,7 @@ if not, pick whatever
 or like, can we do this with modulos again???
 modulo 1: array of 1, no collisions allowed
 modulo 2 map, ie: {0: [all the characters for which index %2 = 0], 1: [all the characters for which index %2 =1]}
-no collisions allowed (because then we'd need 1 characters in that spot.)
+no collisions allowed (because then we'd need more than 1 character in that spot.)
 
 we work our way up so that we stop when we find a no-collision option, which must be the shortest because we started at the smalles possible option.
 """
@@ -34,8 +34,6 @@ def min_instructions_for_code(code):
     for i in range(1, len(code)+1): # the max possible length a code can be is the whole code.
         if is_valid_length(i, code):
             return i
-
-
 
 def is_valid_length(length, code):
     claimed_locs = {}
@@ -4006,8 +4004,6 @@ bo?
     # part 2!
     long_code = codes.replace('\n', '')
     print(min_instructions_for_code(long_code))
-
-
 
 if __name__ == "__main__":
     main()
