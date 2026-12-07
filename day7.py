@@ -830,10 +830,13 @@ def find_coords_for_loc(loc):
         for referenced_node in referenced_nodes:
             node_reference_map[referenced_node].add(instr)
 
-    print(node_reference_map['RWFWJK'])
+    #print(node_reference_map['RWFWJK']) # gives expected output... so that seems to be working.
 
     # okay! we have our reference map now we have to actually start looking.
-    return find_coords_for_loc_helper(loc, node_reference_map)
+    cache = {}
+    coords = find_coords_for_loc_helper(loc, node_reference_map, cache=cache)
+    #print(cache)
+    return coords
   
 def find_coords_for_loc_helper(
         loc: str, 
@@ -849,8 +852,10 @@ def find_coords_for_loc_helper(
 
     # pick an instruction to investigate for loc...
     for instruction in node_reference_map[loc]:
+        print (f"investigating instruction {instruction}...")
         # if this instruction is in the stack, we are already investigating it, and need to pick a different one
         if instruction not in instructions_stack:
+            print(f"not in stack, so, continuing")
             inst_type = type(instruction)
             if inst_type == At:
                 # the easiest and simpliest!
@@ -893,7 +898,10 @@ def find_coords_for_loc_helper(
                         cache[loc] = loc_coords
                         return loc_coords
             else:
-                raise Exception(f"Unknown instruction type!: {inst_type}")                
+                raise Exception(f"Unknown instruction type!: {inst_type}")   
+    print(f"Could not find location for {loc}!")
+    cache[loc] = None
+    return None             
 
 
 def main():
