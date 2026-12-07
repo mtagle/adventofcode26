@@ -1,5 +1,7 @@
 
 import math
+import queue
+from enum import Enum
 
 def parse_input_map(input):
     input_map = {}
@@ -21,6 +23,13 @@ def find_all_adj(input_map: dict):
                 
     return full_map
 
+def find_corner(full_map):
+    for corner, connections in full_map.items():
+        if len(connections) == 2:
+            # we found a corner!
+            print (f"found corner with id {corner}")
+            return corner
+
 def find_center(full_map: dict[str, set]):
     """
 
@@ -33,29 +42,169 @@ def find_center(full_map: dict[str, set]):
     """
     path_nodes = set() # keep track of where what we've looked at so we don't go backwards!
     # first, find a corner (any corner will do)
-    for corner, connections in full_map.items():
-        if len(connections) == 2:
-            # we found a corner!
-            print (f"found corner with id {corner}")
-            path_nodes.add(corner)
-            break
+    corner = find_corner(full_map)
+    path_nodes.add(corner)
 
     for _ in range(int(math.sqrt(len(full_map)))//2):
         # get the new corner
         connections = full_map[corner]
-        print(f"connections: {connections}")
-        print(f"path_nodes: {path_nodes}")
         one, two = connections.difference(path_nodes)
-        print(f"one: {one}, two: {two}")
         path_nodes.update([corner, one, two])
         corner_s = full_map[one].intersection(full_map[two])
         corner_s.remove(corner)
-        print(corner_s)
         corner = next(iter(corner_s))
 
     return corner
 
-        
+
+class Direction(Enum):
+    RIGHT = 1
+    UP = 2
+    LEFT = 3
+    DOWN = 4
+
+    def next(self):
+        self.value 
+        return Direction((self.value % 4) + 1)
+
+def assign_temp_coords_row_by_row(full_map):
+
+    """
+    1. pick a corner. this is (0,0)
+    2. find a full edge. do this by looking at adjacent nodes and picking the one with fewest adjacencies.
+    3. 
+    """
+    temp_coords = {}
+    edge_length = int(math.sqrt(len(full_map)))
+    corner = find_corner(full_map)
+    current_node = corner
+    temp_coords[corner] = (0,0)
+    last_edge = [current_node]
+
+    # find first edge
+    for x in range(1, edge_length):
+        sorted_neighbors = list(full_map[current_node] - temp_coords.keys())
+        sorted_neighbors.sort(key=lambda n: len(full_map[n]))
+        next_node = sorted_neighbors[0]
+        temp_coords[next_node]= (x, 0)
+        last_edge.append(next_node)
+        current_node = next_node
+
+    new_edge = []
+
+    for y in range(1, edge_length):
+        for x, node in enumerate(last_edge):
+            all_neighbors = full_map[node] - temp_coords.keys()
+            if len(all_neighbors) > 1:
+                print("uhh!!!!!")
+            current_node = next(iter(full_map[node] - temp_coords.keys()))
+            temp_coords[current_node] = (x, y)
+            new_edge.append(current_node)
+        last_edge = new_edge
+        new_edge = []
+
+    return temp_coords
+
+
+def translate_coords(known_node_coords, temp_coords):
+    """
+    given some known node coords: a mapping from node id -> coords
+    return function needed to convert any temp coord to the "real" coords
+    """
+
+    """
+    we fundamentally have 3 ways to alter coords:
+    TRANSLATION: move the whole grid up/down/left/right.
+    ROTATION: rotate the grid clockwise or counter clockwise (around a point)
+    FLIP: fip the grid (around an axis)
+
+    the to make all this math easier we will take known coord #1 and translate it to the origin point (0,0)
+    this gives us our first conversion (translation)
+    at that point, that node will be at the correct coordinate.
+    then we just need to look at the other two and rotate or flip to get them to the correct relative orientations
+    then we can translate again to get known coord #1 to the final correct location.
+    now everyting should be at the correct location.
+    we return a method that can translate any temp coord to the real coord!
+    """
+    def translate_f(x, y):
+        return lambda coord: (coord[0]+ x, coord[1] + y)
+
+    def rotate_and_flip(): # this of this like a nand gate... it's just easier to build 
+        return lambda coord: (coord[1], coord[0])
+
+    def flip(vertical=True):
+        if vertical: # across the x axis
+            return lambda coord: (coord[0], -coord[1])
+        else: # horizonal
+            return lambda coord: (-coord[0], coord[1])
+
+    # step 1! translate coord 1 to origin.
+    known_node_coords_pairs = list(known_node_coords.items())
+    node1_id, node1_final_coords = known_node_coords_pairs[0]
+    node2_id, node2_final_coords = known_node_coords_pairs[1]
+    node1_current_coords = temp_coords[node1_id]
+
+    node1_to_origin = translate_f(-node1_current_coords[0], -node1_current_coords[1])
+
+    all_mod_fs = [node1_to_origin]
+
+    # we need to understand the relative positions of the known node coordinates.
+    # we'll represent this as a pair of x diff, y diff 
+    node1_to_node2_relative = (node2_final_coords[0]-node1_final_coords[0], node2_final_coords[1]-node1_final_coords[1])
+
+    # what is the difference between the current position of node 2 (translated) versus what we want?
+    # the relative position ought to be correct. the only possibilities are: 
+    # is a coordinate positive when it should be negative?
+    # are x and y flipped?
+
+    translated_temp_coords_node2 = node1_to_origin(temp_coords[node2_id])
+
+    print(f"current_pos: {translated_temp_coords_node2}")
+    print(f"goal: {node1_to_node2_relative}")
+
+    # the relative position is our goal... so.
+    
+    goal_x = node1_to_node2_relative[0]
+    goal_y = node1_to_node2_relative[1]
+    actual_x = translated_temp_coords_node2[0]
+    actual_y = translated_temp_coords_node2[1]
+    # do we need to rotate & flip? (are x and y swapped?)
+    if not(abs(actual_x) == abs(goal_x) and abs(actual_y) == abs(goal_y)):
+        # we need to flip & rotate (which swaps x and y)
+        print("need to flip/rotate?")
+        all_mod_fs.append(rotate_and_flip())
+        temp = actual_x
+        actual_x = actual_y
+        actual_y = temp
+
+    # do we need to flip?
+    if (actual_x != goal_x):
+        # the only possibility remaining is that we must flip +/-
+        all_mod_fs.append(flip(vertical=False))
+        actual_x = -actual_x
+    if (actual_y != goal_y):
+        all_mod_fs.append(flip(vertical=True))
+        actual_y = -actual_y
+
+    # we should be good now????
+    print(f"actual x,y({actual_x}, {actual_y})")
+
+    # is point 3 also good? I feel like it should be...
+    # it could not be if there are any operations that do not move 1 and 2 but do move 3
+    # this is only possible if 1 and 2 are on the same axis
+    # but they are not (in either the real or the example) soooooo
+
+    # anyway, now we need to do the FINAL TRANSLATION!!
+    final_translation = translate_f(node1_final_coords[0], node1_final_coords[1])
+
+    all_mod_fs.append(final_translation)
+    return all_mod_fs
+
+def apply_all_to_point(point_coords, fs):
+    for f in fs:
+        point_coords = f(point_coords)
+    return point_coords
+
 
 
 """
@@ -66,8 +215,29 @@ def find_center(full_map: dict[str, set]):
 3--8--7
 """
 
+def find_goal_coords_conversion(temp_coords, goal_coords):
+    pass
 
 def main():
+    mini_input = """7-8
+6-9,8
+1-4,6
+5-7,6,2
+9-2,4
+3-1
+8-3"""
+    # print(assign_temp_coords_row_by_row(find_all_adj(parse_input_map(mini_input))))
+    """
+    mini_goal_coords = {'1': (11, 20), '2': (10, 22), '3': (12, 20)}
+    tc = assign_temp_coords_row_by_row(find_all_adj(parse_input_map(mini_input)))
+    print(tc)
+    fs = translate_coords(mini_goal_coords, tc)
+    print(apply_all_to_point(tc['1'], fs))
+    print(apply_all_to_point(tc['2'], fs))
+    print(apply_all_to_point(tc['3'], fs))
+    print(apply_all_to_point(tc['7'], fs))
+    """
+
     input = """1377-105
 670-1374,1049
 1246-1481,1095,218
@@ -1631,9 +1801,16 @@ def main():
 1267-31
 32-824,61,1527,630
     """
+    """
     input_map= parse_input_map(input)
     full_map = find_all_adj(input_map)
     print(find_center(full_map))
+    """
+    goal_coords = {'1': (47,30), '2': (29,59), '3': (56,35)}
+    temp_coords = assign_temp_coords_row_by_row(find_all_adj(parse_input_map(input)))
+    fs = translate_coords(goal_coords, temp_coords)
+    print(apply_all_to_point(temp_coords['2026'], fs)) 
+    
 
 
 if __name__ == "__main__":
