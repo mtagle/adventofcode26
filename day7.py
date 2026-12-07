@@ -1,5 +1,6 @@
 from utils import CartCoords
-from functools import cache
+from typing import NamedTuple, Union, Optional
+from collections import defaultdict
 
 INSTRUCTIONS = """
 MPCHK is +94,-56 from SRT
@@ -786,89 +787,116 @@ JWWN is between WRWG and MBRCRP
 """
 INSTRUCTIONS_LINES = INSTRUCTIONS.strip().split('\n')
 
-def get_instructions_map():
-    map = {}
-    for instruction in INSTRUCTIONS_LINES:
-        location, info = instruction.split(' ', maxsplit=1)
-        if not location in map:
-            map[location] = [info]
-        else:
-            map[location].append(info)
-    return map
 
-INSTRUCTIONS_MAP = get_instructions_map()
+class Between(NamedTuple):
+    middle_node: str
+    end_node_1: str
+    end_node_2: str
 
-def find_coords_for_loc_reverseo(loc, prev_loc):
-    """can't get this location directly, we have to go... backwards"""
-    # find the instructions it is referenced on...
-    for instruction_line in INSTRUCTIONS_LINES:
-        if loc in instruction_line and not failed_inst in instruction_line:
-            # don't re-try the previous failed instruction line.
-            # two options `A is +/- from loc`
-            #             `B is between loc and C` (or `B is between C and loc`, they are the same)
-            if "from" in instruction_line:
-                other_loc = instruction_line.split(' ')[0]
-                x_s, y_s = instruction_line.split(' ')[3].split(',')
-                # distance here is just reversed
-                other_loc_coords = find_coords_for_loc(other_loc)
+class At(NamedTuple):
+    node: str
+    coords: CartCoords
+
+class DistanceFrom(NamedTuple):
+    end_node: str
+    coords: CartCoords
+    start_node: str
 
 
-
-
-
-
-
-            
+def parse_instruction(instruction:str) -> tuple[Union[Between,At,DistanceFrom], list[str]]:
+    """
+    return the parsed instruction and also a list of all nodes referenced in this instruction
+    """
+    inst_split = instruction.split(' ')
+    if inst_split[2] == 'at':
+        referenced_nodes = [inst_split[0]]
+        parsed_inst = At(inst_split[0], CartCoords.parse_coords(inst_split[3]))
+    elif inst_split[2] == 'between':
+        referenced_nodes = [inst_split[0], inst_split[3], inst_split[5]]
+        parsed_inst = Between(inst_split[0], inst_split[3], inst_split[5])
+    else: # distance from
+        referenced_nodes = [inst_split[0], inst_split[4]]
+        parsed_inst = DistanceFrom(inst_split[0], CartCoords.parse_coords(inst_split[2]), inst_split[4])
+    return (parsed_inst, referenced_nodes)
 
 
 
-@cache # don't re-compute stuff if we've already done it...
-def find_coords_for_loc(loc) -> CartCoords:
-    infos = INSTRUCTIONS_MAP[loc]
+def find_coords_for_loc(loc):
+    # first, parse instructions, create ref map, etc.
+    node_reference_map: dict[str, set[Union[Between,At,DistanceFrom]]] = defaultdict(set)
 
-    res = None
-    for info in infos:
-        try:
-            res = parse_info(info)
-        except KeyError as e:
-            print(e.args)
-            print(f"tried to follow instruction `{loc} {info}` but failed... KeyError({e})")
-            print(f"options for {loc} total {len(infos)}")
-            continue # maybe there is another instruction that would help us??
+    for inst_line in INSTRUCTIONS_LINES:
+        instr, referenced_nodes = parse_instruction(inst_line)
+        for referenced_node in referenced_nodes:
+            node_reference_map[referenced_node].add(instr)
 
-    if res:
-        return res
-    else:
-        # todo gotta go BACKWARDS
-        raise Exception(f"nope!!! could not find coords for loc {loc}")
-        
+    print(node_reference_map['RWFWJK'])
 
+    # okay! we have our reference map now we have to actually start looking.
+    return find_coords_for_loc_helper(loc, node_reference_map)
+  
+def find_coords_for_loc_helper(
+        loc: str, 
+        node_reference_map: dict[str, set[Union[Between,At,DistanceFrom]]], 
+        instructions_stack=None,
+        cache=None
+        ) -> Optional[CartCoords]:
+    instructions_stack: list[Union[Between,At,DistanceFrom]] = [] if instructions_stack is None else instructions_stack
+    cache: dict[str, CartCoords] = {} if cache is None else cache
 
+    if loc in cache:
+        return cache[loc]
 
-def parse_info(info):
-    if info.startswith("is at"):
-        # EZ
-        str_coords = info[len("is at "):]
-        x, y = str_coords.split(',')
-        return CartCoords(int(x), int(y))
-    elif info.startswith('is between'):
-        other_locs_str = info[len('is between '):]
-        loc1, loc2 = other_locs_str.split(' and ')
-        # first, obv, find the coords for loc1 and loc2...
-        loc1_coords = find_coords_for_loc(loc1)
-        loc2_coords = find_coords_for_loc(loc2)
-        return loc1_coords.point_between(loc2_coords)
-    else: # is +a,-b from a
-        dist_from_loc = info[len('is '):]
-        dist_str, other_loc = dist_from_loc.split(' from ')
-        x_s, y_s = dist_str.split(',')
-        dist = CartCoords(int(x_s), int(y_s))
-        other_loc_coords = find_coords_for_loc(other_loc)
-        return other_loc_coords.add(dist)
+    # pick an instruction to investigate for loc...
+    for instruction in node_reference_map[loc]:
+        # if this instruction is in the stack, we are already investigating it, and need to pick a different one
+        if instruction not in instructions_stack:
+            inst_type = type(instruction)
+            if inst_type == At:
+                # the easiest and simpliest!
+                cache[loc] = instruction.coords
+                return instruction.coords
+            elif inst_type == DistanceFrom:
+                instructions_stack.append(instruction)
+                # is what we are looking for the start or the end?
+                if instruction.end_node == loc:
+                    start_coords = find_coords_for_loc_helper(instruction.start_node, node_reference_map, instructions_stack, cache)
+                    instructions_stack.pop()
+                    if start_coords:
+                        loc_coords = start_coords.add(instruction.coords)
+                        cache[loc] = loc_coords
+                        return loc_coords
+                else: # instruction.start_node == loc
+                    end_coords = find_coords_for_loc_helper(instruction.end_node, node_reference_map, instructions_stack, cache)
+                    instructions_stack.pop()
+                    if end_coords:
+                        loc_coords = end_coords.add(instruction.coords.negate())
+                        cache[loc] = loc_coords
+                        return loc_coords
+            elif inst_type == Between:
+                instructions_stack.append(instruction)
+                # is the element we are looking for in the middle or on one of the ends?
+                if instruction.middle_node == loc:
+                    node1_coords = find_coords_for_loc_helper(instruction.end_node_1, node_reference_map, instructions_stack, cache)
+                    node2_coords = find_coords_for_loc_helper(instruction.end_node_2, node_reference_map, instructions_stack, cache)
+                    instructions_stack.pop()
+                    if node1_coords and node2_coords:
+                        loc_coords = node1_coords.point_between(node2_coords)
+                        cache[loc] = loc_coords
+                        return loc_coords
+                else:
+                    middle_node_coords = find_coords_for_loc_helper(instruction.middle_node,  node_reference_map, instructions_stack, cache)
+                    start_node = instruction.end_node_1 if instruction.end_node_2 == loc else instruction.end_node_2
+                    start_node_coords = find_coords_for_loc_helper(start_node, node_reference_map, instructions_stack, cache)
+                    if middle_node_coords and start_node_coords:
+                        loc_coords = start_node_coords.extends(middle_node_coords)
+                        cache[loc] = loc_coords
+                        return loc_coords
+            else:
+                raise Exception(f"Unknown instruction type!: {inst_type}")                
 
 
 def main():
-    inst_map = get_instructions_map()
     print(find_coords_for_loc('X'))
 
 if __name__ == "__main__":

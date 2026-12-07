@@ -20,13 +20,28 @@ class CartCoords:
         self.x = x
         self.y = y
 
-    def point_between(self, other: 'CartCoords'):
+    def point_between(self, other: 'CartCoords') -> 'CartCoords':
         return CartCoords(
             (abs(self.x-other.x)//2) + min(self.x, other.x),
             (abs(self.y-other.y)//2) + min(self.y, other.y))
 
-    def add(self, other: 'CartCoords'):
+    def distance_to(self, other:'CartCoords') -> 'CartCoords':
+        return CartCoords(other.x - self.x, other.y - self.y)
+
+    def extends(self, other: 'CartCoords') -> 'CartCoords':
+        distance_to = self.distance_to(other)
+        return self.add(distance_to)
+
+    def add(self, other: 'CartCoords') -> 'CartCoords':
         return CartCoords(self.x + other.x, self.y + other.y)
+
+    def negate(self) -> 'CartCoords':
+        return CartCoords(-self.x, -self.y)
+
+    @staticmethod
+    def parse_coords(str_repr)-> 'CartCoords':
+        x_s, y_s = str_repr.split(',')
+        return CartCoords(int(x_s), int(y_s))
 
     def __repr__(self):
         return f"CartCoords({self.x},{self.y})"
@@ -35,5 +50,9 @@ class CartCoords:
         return f"({self.x},{self.y})"
 
     def __hash__(self):
-        hash((self.x, self.y))
+        hash_v = hash((self.x, self.y))
+        return hash_v
+
+    def __eq__(self, value):
+        return True if isinstance(value, CartCoords) and self.x == value.x and self.y == value.y else False
     
