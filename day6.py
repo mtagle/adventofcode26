@@ -55,17 +55,6 @@ def find_center(full_map: dict[str, set]):
 
     return corner
 
-
-class Direction(Enum):
-    RIGHT = 1
-    UP = 2
-    LEFT = 3
-    DOWN = 4
-
-    def next(self):
-        self.value 
-        return Direction((self.value % 4) + 1)
-
 def assign_temp_coords_row_by_row(full_map):
 
     """
