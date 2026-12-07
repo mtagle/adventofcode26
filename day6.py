@@ -1,6 +1,5 @@
 
 import math
-import queue
 from enum import Enum
 
 def parse_input_map(input):
@@ -72,7 +71,9 @@ def assign_temp_coords_row_by_row(full_map):
     """
     1. pick a corner. this is (0,0)
     2. find a full edge. do this by looking at adjacent nodes and picking the one with fewest adjacencies.
-    3. 
+    3. go back over the edge, finding the un-found adjacencies. There should only be one each time!
+       this is the adjacent row to the edge.
+    4. repeat until you reach the top!
     """
     temp_coords = {}
     edge_length = int(math.sqrt(len(full_map)))
