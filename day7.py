@@ -785,6 +785,13 @@ TWP is at 14897,18569
 JBMQ is at 14939,18008
 JWWN is between WRWG and MBRCRP
 """
+INSTRUCTIONS = """
+A is at 0,0
+D is at 2,0
+A is between B and C
+D is between B and E
+C is between D and E
+"""
 INSTRUCTIONS_LINES = INSTRUCTIONS.strip().split('\n')
 
 
@@ -851,61 +858,67 @@ def find_coords_for_loc_helper(
         return cache[loc]
 
     # pick an instruction to investigate for loc...
-    for instruction in node_reference_map[loc]:
+    # don-t re-investigate an instruction we are already looking at
+    for instruction in node_reference_map[loc] - set(instructions_stack):
         print (f"investigating instruction {instruction}...")
-        # if this instruction is in the stack, we are already investigating it, and need to pick a different one
-        if instruction not in instructions_stack:
-            print(f"not in stack, so, continuing")
-            inst_type = type(instruction)
-            if inst_type == At:
-                # the easiest and simpliest!
-                cache[loc] = instruction.coords
-                return instruction.coords
-            elif inst_type == DistanceFrom:
-                instructions_stack.append(instruction)
-                # is what we are looking for the start or the end?
-                if instruction.end_node == loc:
-                    start_coords = find_coords_for_loc_helper(instruction.start_node, node_reference_map, instructions_stack, cache)
-                    instructions_stack.pop()
-                    if start_coords:
-                        loc_coords = start_coords.add(instruction.coords)
-                        cache[loc] = loc_coords
-                        return loc_coords
-                else: # instruction.start_node == loc
-                    end_coords = find_coords_for_loc_helper(instruction.end_node, node_reference_map, instructions_stack, cache)
-                    instructions_stack.pop()
-                    if end_coords:
-                        loc_coords = end_coords.add(instruction.coords.negate())
-                        cache[loc] = loc_coords
-                        return loc_coords
-            elif inst_type == Between:
-                instructions_stack.append(instruction)
-                # is the element we are looking for in the middle or on one of the ends?
-                if instruction.middle_node == loc:
-                    node1_coords = find_coords_for_loc_helper(instruction.end_node_1, node_reference_map, instructions_stack, cache)
-                    node2_coords = find_coords_for_loc_helper(instruction.end_node_2, node_reference_map, instructions_stack, cache)
-                    instructions_stack.pop()
-                    if node1_coords and node2_coords:
-                        loc_coords = node1_coords.point_between(node2_coords)
-                        cache[loc] = loc_coords
-                        return loc_coords
-                else:
-                    middle_node_coords = find_coords_for_loc_helper(instruction.middle_node,  node_reference_map, instructions_stack, cache)
-                    start_node = instruction.end_node_1 if instruction.end_node_2 == loc else instruction.end_node_2
-                    start_node_coords = find_coords_for_loc_helper(start_node, node_reference_map, instructions_stack, cache)
-                    if middle_node_coords and start_node_coords:
-                        loc_coords = start_node_coords.extends(middle_node_coords)
-                        cache[loc] = loc_coords
-                        return loc_coords
+        inst_type = type(instruction)
+        if inst_type == At:
+            # the easiest and simpliest!
+            cache[loc] = instruction.coords
+            return instruction.coords
+        elif inst_type == DistanceFrom:
+            instructions_stack.append(instruction)
+            # is what we are looking for the start or the end?
+            if instruction.end_node == loc:
+                start_coords = find_coords_for_loc_helper(instruction.start_node, node_reference_map, instructions_stack, cache)
+                instructions_stack.pop()
+                if start_coords:
+                    loc_coords = start_coords.add(instruction.coords)
+                    cache[loc] = loc_coords
+                    return loc_coords
+            else: # instruction.start_node == loc
+                end_coords = find_coords_for_loc_helper(instruction.end_node, node_reference_map, instructions_stack, cache)
+                instructions_stack.pop()
+                if end_coords:
+                    loc_coords = end_coords.add(instruction.coords.negate())
+                    cache[loc] = loc_coords
+                    return loc_coords
+        elif inst_type == Between:
+            instructions_stack.append(instruction)
+            # is the element we are looking for in the middle or on one of the ends?
+            if instruction.middle_node == loc:
+                node1_coords = find_coords_for_loc_helper(instruction.end_node_1, node_reference_map, instructions_stack, cache)
+                node2_coords = find_coords_for_loc_helper(instruction.end_node_2, node_reference_map, instructions_stack, cache)
+                instructions_stack.pop()
+                if node1_coords and node2_coords:
+                    loc_coords = node1_coords.point_between(node2_coords)
+                    cache[loc] = loc_coords
+                    return loc_coords
             else:
-                raise Exception(f"Unknown instruction type!: {inst_type}")   
+                middle_node_coords = find_coords_for_loc_helper(instruction.middle_node,  node_reference_map, instructions_stack, cache)
+                start_node = instruction.end_node_1 if instruction.end_node_2 == loc else instruction.end_node_2
+                start_node_coords = find_coords_for_loc_helper(start_node, node_reference_map, instructions_stack, cache)
+                if middle_node_coords and start_node_coords:
+                    loc_coords = start_node_coords.extends(middle_node_coords)
+                    cache[loc] = loc_coords
+                    return loc_coords
+        else:
+            raise Exception(f"Unknown instruction type!: {inst_type}")   
     print(f"Could not find location for {loc}!")
     cache[loc] = None
-    return None             
+    return None   
+
+def find_coords_for_loc_beam():
+    """
+    a different approach... 
+    1. go through the whole list and fill cache with easy stuff (all the `is at`)
+    2. go through all the 
+    """  
+    pass       
 
 
 def main():
-    print(find_coords_for_loc('X'))
+    print(find_coords_for_loc('C'))
 
 if __name__ == "__main__":
     main()
