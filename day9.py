@@ -619,7 +619,7 @@ class Board_Repairer():
 
 
 def main():
-    board = Board(SMALL_BOARD)
+    board = Board(BIG_BOARD)
     #print(board)
     #print('****************** DIVIDER *****')
     board_repairer = Board_Repairer(board)
