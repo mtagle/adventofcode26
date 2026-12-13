@@ -210,10 +210,13 @@ class Board_Repairer():
     def _setup(self):
         self.pointed_at_by: map[tuple, set[Direction]] = defaultdict(set)
         self.blocked_by: map[tuple, set[Direction]] = defaultdict(set)
+        self.obstruction_count = 0
         for y in range(self.board.height):
             for x in range(self.board.width):
                 current_idx = (x, y)
                 current_trace = self.board.get_trace(x, y)
+                if current_trace == Trace.OBSTRUCTION:
+                    self.obstruction_count += 1
                 if current_trace == Trace.DAMAGED:
                     # normally, we reference other nodes that WE are pointing to or blocking
                     # so we are the value, not the key, but we handle the edges differently.
@@ -236,6 +239,14 @@ class Board_Repairer():
                     reverse_pointed = self.board.reverse_directions(x, y, pointed_dirs_for_trace)
                     self._add_to_map_if_damaged(reverse_pointed, self.pointed_at_by)
 
+    def _can_progress_strict_board_repair(self):
+        if self.pointed_at_by or self.blocked_by:
+            for value in list(self.pointed_at_by.values()) + list(self.blocked_by.values()):
+                if len(value) >= 2:
+                    return True
+        return False
+            
+
     def strict_board_repair(self) -> Optional[list[tuple[int, int]]]:
         """
         only modify those traces that can be evaluated by looking at adjacent traces only
@@ -245,45 +256,66 @@ class Board_Repairer():
         """
         changed_traces = []
 
-        while (max([len(l) for l in self.pointed_at_by.values()]) >= 2) or (max([len(l) for l in self.blocked_by.values()]) >= 2):
+        while (self._can_progress_strict_board_repair()):
             
             contradition = self._contradiction()
             if contradition:
-                break
+                self._reset(changed_traces)
+                return None
             
             pointed_at_by_filtered = {k: v for k, v in self.pointed_at_by.items() if len(v) == 2}
             for (x, y), dirs in pointed_at_by_filtered.items():
                 # then we must be able to fill this in
                 new_trace = Trace.from_dirs(*dirs)
-                self.board.replace_trace(x, y, new_trace)
+                self._set_trace(x, y, new_trace)
                 changed_traces.append((x,y))
-                # remove this from both blocked and pointed_at_by
-                self.pointed_at_by.pop((x,y), None)
-                self.blocked_by.pop((x,y), None)
-                # this blocks directions...
-                blocked_dirs = new_trace.blocks_dirs()
-                reverse_blocked = self.board.reverse_directions(x, y, blocked_dirs)
-                self._add_to_map_if_damaged(reverse_blocked, self.blocked_by)
             blocked_by_filtered = {k:v for k, v in self.blocked_by.items() if len(v) == 2}
             for (x, y), dirs in blocked_by_filtered.items():
                 # then we must be able to fill this in
                 leftover_dirs = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST} - dirs
                 new_trace = Trace.from_dirs(*leftover_dirs)
-                self.board.replace_trace(x, y, new_trace)
+                self._set_trace(x, y, new_trace)
                 changed_traces.append((x,y))
-                # remove this from both blocked and pointed_at_by
-                self.pointed_at_by.pop((x,y), None)
-                self.blocked_by.pop((x,y), None)
-                # this points at directions...
-                pointed_dirs = new_trace.points_dirs()
-                reverse_pointed = self.board.reverse_directions(x, y, pointed_dirs)
-                self._add_to_map_if_damaged(reverse_pointed, self.pointed_at_by)
 
-        if contradition:
-            self._reset(changed_traces)
-            return None
-        else:
-            return changed_traces
+        return changed_traces
+
+    def _set_trace(self, x:int, y:int, trace: Trace):
+        """
+        set loc (x,y) as given trace and update pointed_at_by and blocked_by
+        """
+        self.board.replace_trace(x, y, trace)
+        self.pointed_at_by.pop((x, y), None)
+        self.blocked_by.pop((x, y), None)
+        # update pointed_at_by
+        pointed_dirs = trace.points_dirs()
+        reverse_pointed = self.board.reverse_directions(x, y, pointed_dirs)
+        self._add_to_map_if_damaged(reverse_pointed, self.pointed_at_by)
+        # udpate blocked_by
+        blocked_dirs = trace.blocks_dirs()
+        reverse_blocked = self.board.reverse_directions(x, y, blocked_dirs)
+        self._add_to_map_if_damaged(reverse_blocked, self.blocked_by)
+
+    def _reset_trace(self, x:int, y:int):
+        """
+        set loc (x, y) to Trace.DAMAGED and remove pointed_at_by and blocked by this loc
+        AND update pointed_at_by and blocked by FOR this loc.
+        """
+        self.board.replace_trace(x, y, Trace.DAMAGED)
+        for direction in {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}:
+            other_loc = self.board.get_direction_from_loc(x, y, direction)
+            if other_loc:
+                other_x, other_y = other_loc
+                # this location is now neither blocked by or pointed at by the opposite direction.
+                trace_at_other = self.board.get_trace(other_x, other_y)
+                direction_rev = direction.reverse()
+                if trace_at_other == Trace.DAMAGED:
+                    self.pointed_at_by[(other_x, other_y)].difference_update({direction_rev})
+                    self.blocked_by[(other_x, other_y)].difference_update({direction_rev})
+                # does this other location block or point at x, y?
+                if direction_rev in trace_at_other.points_dirs():
+                    self.pointed_at_by[(x, y)].add(direction)
+                elif direction_rev in trace_at_other.blocks_dirs():
+                    self.blocked_by[(x, y)].add(direction)
 
     def _add_to_map_if_damaged(self, reversed_dirs: list[tuple[tuple[int,int], Direction]], map):
         for coord, dir in reversed_dirs:
@@ -299,17 +331,18 @@ class Board_Repairer():
             {k: v for k, v in self.pointed_at_by.items() if len(v) > 2} or 
             {k: v for k, v in self.blocked_by.items() if len(v) > 2})
 
-    def _reset(self, changed_traces):
+    def _reset(self, changed_traces: list[tuple[int, int]]):
         for x, y in changed_traces:
             self.board.replace_trace(x, y, Trace.DAMAGED)
         # reset state of pointed at/blocked by, just by recalcuating. It's not ideal,
         # but less annoying that keeping track of a full stack of whatever, I think.
-        self._reset()
+        self._setup()
 
     def full_board_repair(self):
         # first, do strict board repair. 
         # We don't care about the changed traces result here because these have no chance of changing
         self.strict_board_repair()
+        print(self.board)
         # yay! now we need to find a trace all through the circut. 
         # We should start at something that already has a non block/damaged trace in it.
         # lets just start in the upper left corner-ish, because, why not
@@ -318,22 +351,91 @@ class Board_Repairer():
                 if self.board.get_trace(start_x, start_y) not in {Trace.DAMAGED, Trace.OBSTRUCTION}:
                     break
         # we have our start! lets keep track of our path
-        path = [(start_x, start_y)]
-        # and pick a direction we are going in
-        current_direction = self.board.get_trace(start_x, start_y).points_dirs()[0]
+
+        current_x, current_y = start_x, start_y
+        path = [(current_x, current_y)]
+        # and pick a direction we have "come from"
+        prev_direction = self.board.get_trace(current_x, current_y).points_dirs()[0].reverse()
+
+        self._follow_traces(current_x, current_y, prev_direction, path)
         
 
+    def _guess_trace(
+            self,
+            current_x:int, 
+            current_y:int, 
+            prev_direction: Direction, 
+            path: list[tuple[int, int]]
+            ) -> bool:
+        valid_traces = self._all_valid_traces(current_x, current_y)
+        for valid_trace in valid_traces:
+            print(f'made a guess of {valid_trace} @ ({current_x}, {current_y})')
+            self._set_trace(current_x, current_y, valid_trace)
+            changed_locs = self.strict_board_repair()
+            if changed_locs != None:
+                print(self.board)
+                # this worked, for now.
+                successful_follow = self._follow_traces(current_x, current_y, prev_direction, path)
+                if successful_follow:
+                    return True
+            # if we are here, it didn't work...
+            # reset for the next loop
+            all_changed_locs = [(current_x, current_y)] + (changed_locs or [])
+            self._reset(all_changed_locs)
 
-        pass
+    def _follow_traces(
+            self,
+            current_x: int, 
+            current_y:int, 
+            prev_direction: Direction, 
+            path: list[tuple[int, int]]
+            )-> bool:
+        while not self.board.get_trace(current_x, current_y) == Trace.DAMAGED:
+            start_x, start_y = path[0]
+            # continue along our path...
+            current_trace = self.board.get_trace(current_x, current_y)
+            curr_loc_points_at = current_trace.points_dirs()
+            # one of these we have come from, so pick the other
+            current_direction = [loc for loc in  curr_loc_points_at if loc != prev_direction.reverse()][0]
+            current_x, current_y = self.board.get_direction_from_loc(current_x, current_y, current_direction)
+            if (current_x, current_y) == (start_x, start_y):
+                # we made our way back to the begining... but is our path as long as it should be?
+                if len(path) == self.board.width * self.board.height - self.obstruction_count:
+                    # yay!
+                    return True
+                else:
+                    # if not, we must have made an invalid choice.
+                    print("made our way back to start, but it's not right...")
+                    return False
+            path = path + [(current_x, current_y)]
+            prev_direction = current_direction
+        # we've gotten to the end of our current line tracing (and the current trace is damaged)
+        return self._guess_trace(current_x, current_y, prev_direction, path) 
+
+    def _all_valid_traces(self, x:int, y: int) -> list[Trace]:
+        """
+        this location MUST have exactly one location pointing to it!
+        return all possible valid traces given that this location is blocked pointed at by a certain directions,
+        and MAYBE blocked by a certain direction.
+        """
+        pointed_at_by = self.pointed_at_by[(x, y)]
+        blocked_by = self.blocked_by[(x, y)]
+        required_dir = next(iter(pointed_at_by))
+        remaining_dirs = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST} - pointed_at_by - blocked_by
+
+        valid_traces= [Trace.from_dirs(required_dir, remaining_dir) for remaining_dir in remaining_dirs]
+        return valid_traces
 
 
 
 def main():
     board = Board(BOARD)
-    #print(board)
-    #print('****************** DIVIDER *****')
+    print(board)
+    print('****************** DIVIDER *****')
     board_repairer = Board_Repairer(board)
-    board_repairer.strict_board_repair()
+    board_repairer.full_board_repair()
+    #board_repairer = Board_Repairer(board)
+    #board_repairer.strict_board_repair()
     print(board)
     print(board.calc_print_time())
 
