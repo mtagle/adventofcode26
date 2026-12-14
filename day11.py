@@ -525,8 +525,14 @@ def apply_conditional_to_ranges(ranges: list[RangeIncl], conditional: str, y: in
     # because... again. the lists are sorted.
     new_ranges = []
     if conditional[0] == '<':
+        # TODO: truncate range @ idx (if exists), select everything before it
         idx = bisect_left(ranges, y, key=lambda r: r.max)
-        # truncate range @ idx, select everything before it
+        new_range = ranges[idx].get_f_for_cond(conditional)(y) if idx < len(ranges) else None
+        truncated_ranges = ranges[:idx]
+        if new_range:
+            truncated_ranges.append(new_range)
+        return truncated_ranges
+
         for range in ranges:
             if range.max >= y:
                 # we need to truncate this range
@@ -538,8 +544,14 @@ def apply_conditional_to_ranges(ranges: list[RangeIncl], conditional: str, y: in
             else:
                 new_ranges.append(range)
     else: # conditional[0] == '>':
+        # TODO: truncate range @ idx (if exists), select everything after it
         idx = bisect_left(ranges, y, key=lambda r: r.min)
-        # truncate range @ idx, select everything after it
+        new_range = ranges[idx].get_f_for_cond(conditional)(y) if idx < len(ranges) else None
+        truncated_ranges = ranges[idx:]
+        if new_range:
+            truncated_ranges.insert(0, new_range)
+        return truncated_ranges
+
         for range in reversed(ranges):
             if range.min <= y:
                 # we need to truncate this range
