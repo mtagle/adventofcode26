@@ -210,7 +210,90 @@ acc = acc + -45
 acc = 3156 - acc
 """
 
+"""
+part 2 thinking.
+we need to go backwards.
+lets look at last couple lines of the small program (modified to make it easier to see what's happening)
+`acc5 = acc6 + 1 if acc6 > 2380
+acc4 = 4765 - acc5 if acc5 < 2382
+acc3 = acc4 + -1 if acc4 < 2384
+acc2 = 4769 - acc3 if acc3 < 2385
+acc1 = acc2 + -359`
 
+so the non-conditionals are deterministic. We just flip the operation, ie, for the last line, we already know what
+we want acc1 to be (2026)
+so flip it to solve for acc2:
+acc2 = acc1 - -359 (generify this, so we can use the same operator...) acc2 = acc1 + -1*(-359)
+so, for the example, we know acc2 = 2026 + 359 = 2385
+
+now, the next line, we have a conditional...
+`acc2 = 4769 - acc3 if acc3 < 2385`
+what do we do here?
+it is possible that we split.
+we know we want acc2 to be 2385
+if acc3 = acc2 = 2385, then we do not meet the conditional and nothing changes, so, cool.
+BUT! we also need to check if we can solve it with the conditional.
+acc2 = 4769 - acc3
+acc3 = 4769 - acc2 = 4769 - 2385 = 2384 2384 < 2385 so this is possible!
+so for acc3 we have 2 options: [2384, 2385]
+
+
+hm, okay, so it turns out that exponentials of 2 uh, get really big really fast.
+so, i feel like there must be a way to split our candidates into 2 parts? not re-run every single one? maybe???
+or maybe: run through it, trying to get the SMALLEST possible starting number
+then run through it, trying to get the LARGEST possible starting number
+then iterate from smallest to largest, going through the program normally, keeping track of what ended up at
+our goal and what didn't. is this feasible???
+
+okay, the range is like. very large... `74 228 657` at line 111.
+
+what we actually need to know is: does this conditional cause a split, or no?
+but, can we know that without knowing the numbers?
+
+lets look at the conditonal example line again:
+`acc2 = 4769 - acc3 if acc3 < 2385`
+
+so, in actuality, acc2 could be a number of different "goals". 
+can we divide them up so we don't have to run through every one?
+
+okay, okay, new tactic.
+backwards again
+so we have some list of goals.
+we can think of these as points on a number line.
+when we do a reverse add/subtract
+we just move everything on the number line
+and then, if we have a conditional...
+for every number on the number line that meets the conditional
+we also keep the old number.
+
+so, what if our numbers are sorted?
+so we have some list...
+[1,2,3,4,5] for simplicity sake
+then we have something like
+acc = acc +2 if acc > 1
+(the reverse here is acc = acc -2)
+so we move everything back on the number line by 2...
+(not actually, as previously mentioned, that's too slow.)
+(but just imagine!!!)
+so we have 2 lists here...
+[1,2,3,4,5] if the conditional is not met 
+[-1,0,1,2,3] if the conditional is met
+in the original list, we only care about those that do not meet the conditional: >= 1
+in the second list, we only care about those that do meet the conditional: > 1
+or, since we don't actually want to generate the second list
+in the first list, we only care about those that meet the conditional > 3
+
+so, combining those, in the first list, we only care about those that < 1 and >3
+
+so, in this case this is disjoint but there could be overlap and that's where we get the bifurcation.
+
+
+
+
+
+
+
+"""                      
 
 def add_operator(x: int, conditional: Optional[Callable[[int], bool]]):
     # note: this is calculating, not storing... 
@@ -230,13 +313,7 @@ def parse_program(program_text: str):
     program = []
     for program_line in program_lines:
         tokens = program_line.split(' ')
-        conditional = None
-        if len(tokens) > 5:
-            # conditional, lets parse that first
-            if tokens[7] == '<':
-                conditional = conditional_lt(int(tokens[8]))
-            else:  # >
-                conditional = conditional_gt(int(tokens[8]))
+        conditional = parse_conditional(tokens)
         if tokens[3] == '+':
             operation = add_operator(int(tokens[4]), conditional)
         else: # -
@@ -244,17 +321,92 @@ def parse_program(program_text: str):
         program.append(operation)
     return program
 
+def parse_conditional(tokens: list[str]):
+    """
+    return a conditional or none if there is no conditional
+    """
+    if len(tokens) > 5:
+        # there is a conditional
+        if tokens[7] == '<':
+            conditional = conditional_lt(int(tokens[8]))
+        else:  # >
+            conditional = conditional_gt(int(tokens[8]))
+        return conditional
+    else:
+        return None
+
 def run_program(item_number: int, program):
     acc = item_number
     for program_line in program:
         acc = program_line(acc)
     return acc
 
+def reverse_subtract(goals: list[int], x: int, conditional: Optional[Callable[[int], bool]]) -> set[int]:
+    res = set()
+    for goal in goals:
+        conditional_met = subtract_operator(x, None)(goal)
+        if conditional:
+            conditional_not_met = goal
+            # check if this is actually correct...
+            if conditional(conditional_met):
+                res.add(conditional_met)
+            if not conditional(conditional_not_met):
+                res.add(conditional_not_met)
+        else:
+            res.add(conditional_met)
+    return res
+
+def reverse_add(goals: list[int], x: int, conditional: Optional[Callable[[int], bool]]) -> set[int]:
+    res = set()
+    for goal in goals:
+        conditional_met = add_operator(-x, None)(goal)
+        print(f"{goal} -> {conditional_met}")
+        if conditional:
+            conditional_not_met = goal
+            # check if this is actually correct...
+            if conditional(conditional_met):
+                print(f"conditional met for {conditional_met} (orig {goal})")
+                res.add(conditional_met)
+            if not conditional(conditional_not_met):
+                print(f"conditional not met for {conditional_not_met}")
+                res.add(conditional_not_met)
+        else:
+            res.add(conditional_met)
+    return res
+
+def execute_reverse_program(item_number: int, program_text: str) -> set[int]:
+    program_lines = program_text.strip().split('\n')
+    program_lines.reverse()
+    res = [item_number]
+    for n, program_line in enumerate(program_lines):
+        max_candidate = max(res)
+        min_candidate = min(res)
+        print(f"executing line {n}: {program_line} with {len(res)} candidates") 
+        print(f"...from {min_candidate} to {max_candidate} (with range {max_candidate-min_candidate})")
+        tokens = program_line.split(' ')
+        conditional = parse_conditional(tokens)
+        if tokens[3] == '+':
+            res = reverse_add(res, int(tokens[4]), conditional)
+        else: # -
+            res = reverse_subtract(res, int(tokens[2]), conditional)
+
+    print (res)
+    return res
+
+
 
 def main():
+
+    #print(len(execute_reverse_program(2026, BIG_PROGRAM)))
+
+    "acc = acc +2 if acc > 1"
+    print(reverse_add([1,2,3,4,5], 2, conditional_gt(1)))
+
+    """
     parsed_program = parse_program(SMALL_PROGRAM)
     acc_final = run_program(412, parsed_program)
     print(acc_final)
+    """
 
 
 
