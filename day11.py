@@ -2,6 +2,12 @@ from collections.abc import Callable
 from typing import Optional
 
 
+TINY_PROGRAM = """
+acc = acc + -1 if acc < 2384
+acc = 4769 - acc if acc < 2385
+acc = acc + -359
+"""
+
 SMALL_PROGRAM = """
 acc = acc + 48 if acc < 460
 acc = 1538 - acc
@@ -283,16 +289,11 @@ in the second list, we only care about those that do meet the conditional: > 1
 or, since we don't actually want to generate the second list
 in the first list, we only care about those that meet the conditional > 3
 
-so, combining those, in the first list, we only care about those that < 1 and >3
+so, combining those, in the first list, we only care about those that > 1 and >3
 
 so, in this case this is disjoint but there could be overlap and that's where we get the bifurcation.
 
-
-
-
-
-
-
+my brain hurts ;_;
 """                      
 
 def add_operator(x: int, conditional: Optional[Callable[[int], bool]]):
@@ -341,40 +342,159 @@ def run_program(item_number: int, program):
         acc = program_line(acc)
     return acc
 
-def reverse_subtract(goals: list[int], x: int, conditional: Optional[Callable[[int], bool]]) -> set[int]:
+"""
+
+[5,6, 7, 8, 9, 10]
+acc = acc +5 if acc > 3
+[]
+ranges? ie start,end = 5, 10
+then we do the addition, ie: say we are adding 5 or reverse adding... so subtracting
+start, end = 0, 5
+then, lets say the condition is > 3?
+if the conditional is met for the new value, we keep it
+if the conditional is not met for the old value, we keep it
+so here... conditional is met for new value for [4,5]
+conditional is not met (<=3) met for old value for no values (no values <=3)
+so... this should result in the range [4,5]?? is that right? yes!
+because [5,6,7,8] are not actually possible, it turns out
+that's how we end up with a smaller thing.
+if acc <= 3
+we keep it the same. but nothing in the result (that we "started" with) is <=3
+so, we must have ended up at [5,10] with something > 3
+and the only way that is possible is if we were [4,5] (+5) = [9,10]
+
+so, conditional applied to new values
+inverse conditional applied to old values
+
+
+"""
+
+class RangeIncl():
+    def __init__(self, min, max):
+        self.min = min
+        self.max = max
+
+    def subtract_from(self, x:int) -> 'RangeIncl':
+        # yes, these are intentionally flipped!!!
+        return RangeIncl(x-self.max, x-self.min)
+
+    def add(self, x:int) -> 'RangeIncl':
+        return RangeIncl(self.min+x, self.max+x)
+
+    def limit_gt(self, x:int) -> Optional['RangeIncl']:
+        if x >= self.min:
+            if x >= self.max:
+                return None
+            else:
+                return RangeIncl(x+1, self.max)
+        else:
+            return self
+
+    def limit_gte(self, x:int) -> Optional['RangeIncl']:
+        if x > self.min:
+            if x > self.min:
+                return None
+            else:
+                return RangeIncl(x, self.max)
+        else:
+            return self
+
+    def limit_lt(self, x:int) -> Optional['RangeIncl']:
+        if x <= self.max:
+            if x <= self.min:
+                return None
+            else:
+                return RangeIncl(self.min, x-1)
+        else:
+            return self
+
+    def limit_lte(self, x:int) -> Optional['RangeIncl']:
+        if x < self.max:
+            if x < self.min:
+                return None
+            else:
+                return RangeIncl(self.min, x)
+        else:
+            return self
+
+    def get_f_for_cond(self, conditional: str) -> Callable[[int], Optional['RangeIncl']]:
+        map = {
+            '<': self.limit_lt,
+            '<=': self.limit_lte,
+            '>': self.limit_gt,
+            '>=': self.limit_gte
+        }
+        if conditional in map:
+            return map[conditional]
+        else:
+            raise Exception(f"unknown conditional {conditional}")
+
+
+    def overlaps(self, other: 'RangeIncl') -> bool:
+        """
+        only valid if self.min <= other.min. otherwise, who knows
+        I aint writing production ready code here, I'm making assumptions!!
+        """
+        # if self.max == other.min, they don't strictly overlap, but... it's fine for combining,'
+        # which is the purpose of this method anyway. (there are no gaps!)
+        return (self.max <= other.min)
+
+    def join(self, other: 'RangeIncl') -> 'RangeIncl':
+        """
+        only valid if this.overlaps(other)
+        """
+        return RangeIncl(self.min, max(self.max, other.max))
+
+    def length(self):
+        return self.max-self.min+1
+
+    def __repr__(self):
+        return f"RangeIncl({self.min}, {self.max})"
+
+
+
+def explore_reverse_subtract(goals: list[int], x: int, conditional: Optional[Callable[[int], bool]]) -> set[int]:
     res = set()
+    print(f"started at {goals}")
     for goal in goals:
         conditional_met = subtract_operator(x, None)(goal)
         if conditional:
             conditional_not_met = goal
             # check if this is actually correct...
             if conditional(conditional_met):
+                print(f"{goal} transformed to {conditional_met} because conditional was met")
                 res.add(conditional_met)
             if not conditional(conditional_not_met):
+                print(f"{goal} was NOT transformed because conditional was not met")
                 res.add(conditional_not_met)
         else:
             res.add(conditional_met)
+    print(f"finished at {res}")
     return res
 
-def reverse_add(goals: list[int], x: int, conditional: Optional[Callable[[int], bool]]) -> set[int]:
+def explore_reverse_add(goals: list[int], x: int, conditional: Optional[Callable[[int], bool]]) -> set[int]:
     res = set()
+    print(f"started at {goals}")
+    all_cond_mets = []
     for goal in goals:
         conditional_met = add_operator(-x, None)(goal)
-        print(f"{goal} -> {conditional_met}")
+        all_cond_mets.append(conditional_met)
         if conditional:
             conditional_not_met = goal
             # check if this is actually correct...
             if conditional(conditional_met):
-                print(f"conditional met for {conditional_met} (orig {goal})")
+                print(f"{goal} transformed to {conditional_met} because conditional was met (for new value)")
                 res.add(conditional_met)
             if not conditional(conditional_not_met):
-                print(f"conditional not met for {conditional_not_met}")
+                print(f"{goal} was NOT transformed because conditional was not met (for old value)")
                 res.add(conditional_not_met)
         else:
             res.add(conditional_met)
+    print(f"all_cond_mets: {all_cond_mets}")
+    print(f"finished at {res}")
     return res
 
-def execute_reverse_program(item_number: int, program_text: str) -> set[int]:
+def explore_execute_reverse_program(item_number: int, program_text: str) -> set[int]:
     program_lines = program_text.strip().split('\n')
     program_lines.reverse()
     res = [item_number]
@@ -386,6 +506,89 @@ def execute_reverse_program(item_number: int, program_text: str) -> set[int]:
         tokens = program_line.split(' ')
         conditional = parse_conditional(tokens)
         if tokens[3] == '+':
+            res = explore_reverse_add(res, int(tokens[4]), conditional)
+        else: # -
+            res = explore_reverse_subtract(res, int(tokens[2]), conditional)
+
+    print (res)
+    return res
+
+def reverse_conditional(conditional: str): 
+    map = {
+        '<' : '>=',
+        '>' : '<=',
+        '<=' : '>',
+        '>=' : '<'
+    }
+    if conditional in map:
+        return map[conditional]
+    else:
+        raise Exception(f"unknown conditional {conditional}")
+
+
+def handle_conditional(original_ranges, applied_ranges, conditional, y):
+        # apply conditional to applied
+        # apply inverted conditional to original
+        a = [r for range in applied_ranges if (r := range.get_f_for_cond(conditional)(y))]
+        invert_cond = reverse_conditional(conditional)
+        b = [r for range in original_ranges if (r := range.get_f_for_cond(invert_cond)(y))]
+        # so now we need to interleave a and b... 
+        # actually, I am NOT convinced that these end up sorted. so uh, lets just use a built in.
+        # that sounds good to me!!
+        # and then we can go through them and combine as necessary.
+        all_ranges = a + b
+        if len(all_ranges) == 1:
+            # nice, easy
+            return all_ranges
+        
+        all_ranges.sort(key=lambda r: r.min)
+        
+        prev_range = all_ranges[0]
+
+        combined_ranges = []
+        for i in range(1, len(all_ranges)):
+            # can we combine prev_range and the current range?
+            current_range = all_ranges[i]
+            if prev_range.overlaps(current_range):
+                prev_range = prev_range.join(current_range)
+            else:
+                combined_ranges.append(prev_range)
+                prev_range = current_range
+        combined_ranges.append(prev_range)
+        return combined_ranges
+
+def reverse_add(sorted_ranges: list[RangeIncl], x:int, conditional_tokens: Optional[list]):
+    applied_sorted_ranges = [range.add(-x) for range in sorted_ranges]
+    if not conditional_tokens:
+        return applied_sorted_ranges
+    else:
+        return handle_conditional(sorted_ranges, 
+                                  applied_sorted_ranges, 
+                                  conditional_tokens[0], 
+                                  int(conditional_tokens[1]))
+
+def reverse_subtract(sorted_ranges: list[RangeIncl], x:int, conditional_tokens: Optional[list]):
+    applied_sorted_ranges = [range.subtract_from(x) for range in sorted_ranges]
+    if not conditional_tokens:
+        return applied_sorted_ranges
+    else:
+        return handle_conditional(sorted_ranges, 
+                                  applied_sorted_ranges, 
+                                  conditional_tokens[0], 
+                                  int(conditional_tokens[1]))
+
+
+
+
+def execute_reverse_program(item_number: int, program_text: str) -> list[RangeIncl]:
+    program_lines = program_text.strip().split('\n')
+    program_lines.reverse()
+    res = [RangeIncl(item_number, item_number)]
+    for program_line in program_lines:
+        tokens = program_line.split(' ')
+        conditional = tokens[7:]
+        print(program_line)
+        if tokens[3] == '+':
             res = reverse_add(res, int(tokens[4]), conditional)
         else: # -
             res = reverse_subtract(res, int(tokens[2]), conditional)
@@ -393,14 +596,22 @@ def execute_reverse_program(item_number: int, program_text: str) -> set[int]:
     print (res)
     return res
 
+def sum_lengths_of_ranges(ranges: list[RangeIncl]) -> int:
+    sum = 0
+    for range in ranges:
+        sum += range.length()
+    return sum
+
+
 
 
 def main():
 
-    #print(len(execute_reverse_program(2026, BIG_PROGRAM)))
+    print(sum_lengths_of_ranges(execute_reverse_program(2026, SMALL_PROGRAM)))
 
-    "acc = acc +2 if acc > 1"
-    print(reverse_add([1,2,3,4,5], 2, conditional_gt(1)))
+    # acc = acc +5 if acc > 3
+    # [1,2,3, 4, 5]
+    #print(reverse_add([5,6,7,8, 9, 10], 5, conditional_gt(3)))
 
     """
     parsed_program = parse_program(SMALL_PROGRAM)

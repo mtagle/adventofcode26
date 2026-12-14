@@ -423,6 +423,44 @@ class Board_Repairer():
 
         return changed_traces
 
+    def _single_step_contradiction_coords(self):
+        single_pointed_at = [k for k, v in self.pointed_at_by.items() if len(v) == 1]
+        res = []
+        for x,y in single_pointed_at:
+            if len(self.blocked_by[(x,y)]) == 1:
+                res.append((x,y))
+        return res
+
+
+
+    def single_step_contradiction_fill(self, path) -> list[tuple[int, int]]:
+        """
+        for everything that has 2 possibilities, if either one has an immediate contradiction, 
+        we can fill it in with the other.
+        """
+        for x,y in self._single_step_contradiction_coords():
+            valid_traces = self._all_valid_traces(x, y)
+            failure_count = 0
+            last_success: Trace = None
+            for valid_trace in valid_traces:
+                self._set_trace(x, y, valid_trace)
+                changed_locs = self.strict_board_repair()
+                if changed_locs == None:
+                    failure_count += 1
+                else:
+                    # is loops too expensive to calculate??
+                    # this should be cheap-o... we could even make this cheap-o-er.
+                    # and just check if we added a 3rd entry to pointed_at/blocked by?
+                    last_success = valid_trace
+                # reset for the next loop
+                all_changed_locs = [(x, y)] + (changed_locs or [])
+                self._reset_traces(all_changed_locs)
+            if failure_count == len(valid_traces) -1:
+                # only 1 thing worked!
+                print(f"setting ({x},{y}) to {last_success} due to single step contradiction")
+                self._set_trace(x, y, last_success)
+
+
     def _set_trace(self, x:int, y:int, trace: Trace):
         """
         set loc (x,y) as given trace and update pointed_at_by and blocked_by
@@ -493,6 +531,7 @@ class Board_Repairer():
         # first, do strict board repair. 
         # We don't care about the changed traces result here because these have no chance of changing
         self.strict_board_repair()
+        self.single_step_contradiction_fill()
         print(self.board)
         # yay! now we need to find a trace all through the circut. 
         # We should start at something that already has a non block/damaged trace in it.
@@ -502,6 +541,8 @@ class Board_Repairer():
 
         current_x, current_y = start_x, start_y
         path = [(current_x, current_y)]
+
+        print("OMG DONE WITH SINGLE STEP CONTRADICTION FILL!!!")
         # and pick a direction we have "come from"
         prev_direction = self.board.get_trace(current_x, current_y).points_dirs()[0].reverse()
 
@@ -564,7 +605,7 @@ class Board_Repairer():
         # 2. be able to be followed to the start or end of our path
 
         for x, y in changed_locs:
-            if self._loops(x, y, [path[0], path[1]]):
+            if self._loops(x, y, [path[0], path[-1]]):
                 print("has an isolated loop!")
                 return True
         return False
