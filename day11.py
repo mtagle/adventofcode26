@@ -375,23 +375,31 @@ inverse conditional applied to old values
 """
 
 class RangeIncl():
-    def __init__(self, min, max):
+    def __init__(self, min, len):
         self.min = min
-        self.max = max
+        self.len = len # how many numbers this covers
+
+    @property
+    def max(self):
+        return self.min + self.len -1
+
+    @staticmethod
+    def from_min_max(min:int, max:int):
+        return RangeIncl(min, max-min+1)
 
     def subtract_from(self, x:int) -> 'RangeIncl':
         # yes, these are intentionally flipped!!!
-        return RangeIncl(x-self.max, x-self.min)
+        return RangeIncl(x-self.max, self.len)
 
     def add(self, x:int) -> 'RangeIncl':
-        return RangeIncl(self.min+x, self.max+x)
+        return RangeIncl(self.min+x, self.len)
 
     def limit_gt(self, x:int) -> Optional['RangeIncl']:
         if x >= self.min:
             if x >= self.max:
                 return None
             else:
-                return RangeIncl(x+1, self.max)
+                return RangeIncl.from_min_max(x+1, self.max)
         else:
             return self
 
@@ -400,7 +408,7 @@ class RangeIncl():
             if x > self.min:
                 return None
             else:
-                return RangeIncl(x, self.max)
+                return RangeIncl.from_min_max(x, self.max)
         else:
             return self
 
@@ -409,7 +417,7 @@ class RangeIncl():
             if x <= self.min:
                 return None
             else:
-                return RangeIncl(self.min, x-1)
+                return RangeIncl.from_min_max(self.min, x-1)
         else:
             return self
 
@@ -418,7 +426,7 @@ class RangeIncl():
             if x < self.min:
                 return None
             else:
-                return RangeIncl(self.min, x)
+                return RangeIncl.from_min_max(self.min, x)
         else:
             return self
 
@@ -446,17 +454,17 @@ class RangeIncl():
         """
         only valid if this.joinable(other)
         """
-        return RangeIncl(self.min, max(self.max, other.max))
+        return RangeIncl.from_min_max(self.min, max(self.max, other.max))
 
     def length(self):
-        return self.max-self.min+1
+        return self.len
 
     def __repr__(self):
-        return f"RangeIncl({self.min}, {self.max})"
+        return f"RangeIncl({self.min}, {self.len})"
 
     def __eq__(self, value):
         if isinstance(value, RangeIncl):
-            return self.min == value.min and self.max == value.max
+            return self.min == value.min and self.len == value.len
         return False
 
 
@@ -525,87 +533,86 @@ def apply_conditional_to_ranges(ranges: list[RangeIncl], conditional: str, y: in
     # because... again. the lists are sorted.
     new_ranges = []
     if conditional[0] == '<':
-        # TODO: truncate range @ idx (if exists), select everything before it
         idx = bisect_left(ranges, y, key=lambda r: r.max)
         new_range = ranges[idx].get_f_for_cond(conditional)(y) if idx < len(ranges) else None
         truncated_ranges = ranges[:idx]
         if new_range:
             truncated_ranges.append(new_range)
         return truncated_ranges
-
-        for range in ranges:
-            if range.max >= y:
-                # we need to truncate this range
-                new_range = range.get_f_for_cond(conditional)(y)
-                if new_range:
-                    new_ranges.append(new_range)
-                # all subsequent ranges MUST be null
-                break
-            else:
-                new_ranges.append(range)
     else: # conditional[0] == '>':
-        # TODO: truncate range @ idx (if exists), select everything after it
         idx = bisect_left(ranges, y, key=lambda r: r.min)
         new_range = ranges[idx].get_f_for_cond(conditional)(y) if idx < len(ranges) else None
-        truncated_ranges = ranges[idx:]
+        truncated_ranges = ranges[idx+1:]
         if new_range:
             truncated_ranges.insert(0, new_range)
         return truncated_ranges
-
-        for range in reversed(ranges):
-            if range.min <= y:
-                # we need to truncate this range
-                new_range = range.get_f_for_cond(conditional)(y)
-                if new_range:
-                    new_ranges.append(new_range)
-                break
-            else:
-                new_ranges.append(range)
-        new_ranges.reverse()
-    return new_ranges
 
 
 def handle_conditional(original_ranges, applied_ranges, conditional, y):
     # apply conditional to applied
     # apply inverted conditional to original
 
-    # right now we are applying the conditional to every single range.
-    # but, uh, obviously, that is unnecessary!!
-    # these are sorted AND DISJOINT.
-    # ie: [1,2] [5, 10], [13, 14], [17, 17], ... etc.
-    # so lets say our conditional is < 10
-    # so we loop through
-    # nothing to be done until [5,10], which becomes [5, 9]
-    # THEN WE CAN WIPE EVERYTHING ELSE, NO NEED TO CONTINUE
-    # or imagine our conditional is > 20
-    # we can start on the other end, and do the same thing.
-
     invert_cond = reverse_conditional(conditional)
 
+    start = time.perf_counter()
     a = apply_conditional_to_ranges(applied_ranges, conditional, y)
     b = apply_conditional_to_ranges(original_ranges, invert_cond, y)
+    end = time.perf_counter()
+    print(f"   applied conditionals to 2 ranges each len ({len(original_ranges)})  in {end - start:.4f} seconds")
 
     # so now we need to interleave a and b... 
     # actually, I am NOT convinced that these end up sorted. so uh, lets just use a built in.
     # that sounds good to me!!
     # and then we can go through them and combine as necessary.
-    all_ranges = a + b
-    if len(all_ranges) == 1:
-        # nice, easy
-        return all_ranges
 
+    # TODO: another optimization.
+    # here we are sorting
+    # and then trying to merge adjacent ranges
+    # uh, but this is kind of doing the same thing twice (which is going over the list(s) twice)
+    # we could do the sort/merge in pass through each list.
     start = time.perf_counter()
-    #all_ranges.sort(key=lambda r: r.min)
-    all_ranges = list(merge(a, b, key=lambda r: r.min))
+    new_merge = merge_ranges(a, b)
     end = time.perf_counter()
-    print(f"sorted {len(all_ranges)} elements in {end - start:.4f} seconds")
-    
-    prev_range = all_ranges[0]
+    print(f"  merged {len(a) + len(b)} elements in {end - start:.4f} seconds")
+    return new_merge
+
+def merge_ranges(a: list[RangeIncl], b: list[RangeIncl]) -> list[RangeIncl]:
+    # if either a or b is empty, we just can return
+    # (ranges are only mergable if they came from different sources)
+
+    if not a or not b:
+        return a if a else b
 
     combined_ranges = []
-    for i in range(1, len(all_ranges)):
-        # can we combine prev_range and the current range?
-        current_range = all_ranges[i]
+    a_idx = 0
+    b_idx = 0
+    if a[0].min < b[0].min:
+        prev_range = a[0]
+        a_idx = 1
+    else:
+        prev_range = b[0]
+        b_idx = 1
+
+    while a_idx < len(a) or b_idx < len(b):
+        # get next smallest range 
+        reached_end_of_b = (b_idx == len(b))
+        reached_end_of_a = (a_idx == len(a))
+
+        # I am a thousand percent struggle-bussing on how to make this work in a concise
+        # conditional. so. here we are, I guess.
+        if reached_end_of_b:
+            current_range = a[a_idx]
+            a_idx += 1
+        elif reached_end_of_a:
+            current_range = b[b_idx]
+            b_idx += 1
+        elif a[a_idx].min < b[b_idx].min:
+            current_range = a[a_idx]
+            a_idx += 1
+        else:
+            current_range = b[b_idx]
+            b_idx += 1
+
         if prev_range.joinable(current_range):
             prev_range = prev_range.join(current_range)
         else:
@@ -614,8 +621,12 @@ def handle_conditional(original_ranges, applied_ranges, conditional, y):
     combined_ranges.append(prev_range)
     return combined_ranges
 
+
 def reverse_add(sorted_ranges: list[RangeIncl], x:int, conditional_tokens: Optional[list]):
+    start = time.perf_counter()
     applied_sorted_ranges = [range.add(-x) for range in sorted_ranges]
+    end = time.perf_counter()
+    print(f"   applied function to {len(sorted_ranges)} elements in {end - start:.4f} seconds")
     if not conditional_tokens:
         return applied_sorted_ranges
     else:
@@ -625,8 +636,10 @@ def reverse_add(sorted_ranges: list[RangeIncl], x:int, conditional_tokens: Optio
                                   int(conditional_tokens[1]))
 
 def reverse_subtract(sorted_ranges: list[RangeIncl], x:int, conditional_tokens: Optional[list]):
-    applied_sorted_ranges = [range.subtract_from(x) for range in sorted_ranges]
-    applied_sorted_ranges.reverse()
+    start = time.perf_counter()
+    applied_sorted_ranges = [range.subtract_from(x) for range in reversed(sorted_ranges)]
+    end = time.perf_counter()
+    print(f"   applied function to {len(sorted_ranges)} elements in {end - start:.4f} seconds")
     if not conditional_tokens:
         return applied_sorted_ranges
     else:
@@ -641,7 +654,7 @@ def reverse_subtract(sorted_ranges: list[RangeIncl], x:int, conditional_tokens: 
 def execute_reverse_program(item_number: int, program_text: str) -> list[RangeIncl]:
     program_lines = program_text.strip().split('\n')
     program_lines.reverse()
-    res = [RangeIncl(item_number, item_number)]
+    res = [RangeIncl(item_number, 1)]
     for program_line in program_lines:
         tokens = program_line.split(' ')
         conditional = tokens[7:]
