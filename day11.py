@@ -563,16 +563,8 @@ def handle_conditional(original_ranges, applied_ranges, conditional, y):
 
     invert_cond = reverse_conditional(conditional)
 
-    a = [r for range in applied_ranges if (r := range.get_f_for_cond(conditional)(y))]
-    b = [r for range in original_ranges if (r := range.get_f_for_cond(invert_cond)(y))]
-
-    a_new = apply_conditional_to_ranges(applied_ranges, conditional, y)
-    b_new = apply_conditional_to_ranges(original_ranges, invert_cond, y)
-
-    if a != a_new:
-        print("investigate")
-    if b != b_new:
-        print('investigate')
+    a = apply_conditional_to_ranges(applied_ranges, conditional, y)
+    b = apply_conditional_to_ranges(original_ranges, invert_cond, y)
 
     # so now we need to interleave a and b... 
     # actually, I am NOT convinced that these end up sorted. so uh, lets just use a built in.
