@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from typing import Optional
 import time
+from bisect import bisect_left
 
 from heapq import merge
 
@@ -520,8 +521,12 @@ def reverse_conditional(conditional: str):
         raise Exception(f"unknown conditional {conditional}")
 
 def apply_conditional_to_ranges(ranges: list[RangeIncl], conditional: str, y: int) -> list[RangeIncl]:
+    # another optimization... we can use bisect or something here.
+    # because... again. the lists are sorted.
     new_ranges = []
     if conditional[0] == '<':
+        idx = bisect_left(ranges, y, key=lambda r: r.max)
+        # truncate range @ idx, select everything before it
         for range in ranges:
             if range.max >= y:
                 # we need to truncate this range
@@ -533,6 +538,8 @@ def apply_conditional_to_ranges(ranges: list[RangeIncl], conditional: str, y: in
             else:
                 new_ranges.append(range)
     else: # conditional[0] == '>':
+        idx = bisect_left(ranges, y, key=lambda r: r.min)
+        # truncate range @ idx, select everything after it
         for range in reversed(ranges):
             if range.min <= y:
                 # we need to truncate this range
