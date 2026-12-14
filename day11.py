@@ -29,7 +29,6 @@ acc = acc + -359
 """
 
 BIG_PROGRAM = """
-acc = acc + 856834084
 acc = -64598132486957 - acc if acc < -31964533610443
 acc = 28330784585947 - acc if acc > 14305638527133
 acc = acc + -708
@@ -573,7 +572,7 @@ def handle_conditional(original_ranges, applied_ranges, conditional, y):
     start = time.perf_counter()
     new_merge = merge_ranges(a, b)
     end = time.perf_counter()
-    print(f"  merged {len(a) + len(b)} elements in {end - start:.4f} seconds")
+    print(f"   merged {len(a) + len(b)} elements in {end - start:.4f} seconds")
     return new_merge
 
 def merge_ranges(a: list[RangeIncl], b: list[RangeIncl]) -> list[RangeIncl]:
@@ -664,7 +663,7 @@ def execute_reverse_program(item_number: int, program_text: str) -> list[RangeIn
         else: # -
             res = reverse_subtract(res, int(tokens[2]), conditional)
 
-    print (res)
+    #print (res)
     return res
 
 def sum_lengths_of_ranges(ranges: list[RangeIncl]) -> int:
@@ -676,7 +675,7 @@ def sum_lengths_of_ranges(ranges: list[RangeIncl]) -> int:
 
 def main():
 
-    print(sum_lengths_of_ranges(execute_reverse_program(2026, SMALL_PROGRAM)))
+    print(sum_lengths_of_ranges(execute_reverse_program(2026, BIG_PROGRAM)))
     #print("explore version...:")
     #print(explore_execute_reverse_program(2026, TINY_PROGRAM))
 
